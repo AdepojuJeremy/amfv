@@ -44,9 +44,49 @@ def test_evaluate_pipeline_report_detects_retrieval_hit() -> None:
     metrics = evaluate_pipeline_report(case=case, report=report)
 
     assert metrics["retrieval_hit"] is True
+    assert metrics["same_doc_hit"] is True
     assert metrics["verdict_match"] is True
     assert metrics["score_pass"] is True
     assert metrics["case_pass"] is True
+
+
+def test_evaluate_pipeline_report_detects_same_document_different_chunk() -> None:
+    case = {
+        "eval_id": "case_1",
+        "input_text": "Offer inhaled corticosteroids for asthma.",
+        "expected_relevant_chunk_ids": ["doc1::chunk_0000"],
+        "expected_verdict": "strongly supported",
+        "expected_score_min": 0.75,
+        "expected_claims": [],
+    }
+
+    report = {
+        "num_claims": 1,
+        "cache_hits": 0,
+        "cache_misses": 1,
+        "claims": [
+            {
+                "claim": "Offer inhaled corticosteroids for asthma.",
+                "evidence": [
+                    {
+                        "chunk_id": "doc1::chunk_0003",
+                        "text": "Neighboring guidance from the same document.",
+                    }
+                ],
+                "verification": {
+                    "verdict": "unclear",
+                    "score": 0.5,
+                },
+            }
+        ],
+    }
+
+    metrics = evaluate_pipeline_report(case=case, report=report)
+
+    assert metrics["retrieval_hit"] is False
+    assert metrics["same_doc_hit"] is True
+    assert metrics["verdict_match"] is False
+    assert metrics["case_pass"] is False
 
 
 def test_evaluate_pipeline_report_detects_retrieval_miss() -> None:
@@ -83,6 +123,7 @@ def test_evaluate_pipeline_report_detects_retrieval_miss() -> None:
     metrics = evaluate_pipeline_report(case=case, report=report)
 
     assert metrics["retrieval_hit"] is False
+    assert metrics["same_doc_hit"] is False
     assert metrics["verdict_match"] is False
     assert metrics["score_pass"] is False
     assert metrics["case_pass"] is False
@@ -143,6 +184,7 @@ def test_summarize_results() -> None:
             "eval_id": "case_1",
             "metrics": {
                 "retrieval_hit": True,
+                "same_doc_hit": True,
                 "score_pass": True,
                 "verdict_match": True,
                 "case_pass": True,
@@ -153,6 +195,7 @@ def test_summarize_results() -> None:
             "eval_id": "case_2",
             "metrics": {
                 "retrieval_hit": False,
+                "same_doc_hit": False,
                 "score_pass": False,
                 "verdict_match": False,
                 "case_pass": False,
@@ -165,6 +208,7 @@ def test_summarize_results() -> None:
 
     assert summary["num_cases"] == 2
     assert summary["retrieval_hit_rate"] == 0.5
+    assert summary["same_doc_hit_rate"] == 0.5
     assert summary["score_pass_rate"] == 0.5
     assert summary["case_pass_rate"] == 0.5
     assert summary["mean_best_score"] == 0.75

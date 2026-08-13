@@ -86,6 +86,16 @@ def collect_scores(report: dict[str, Any]) -> list[float]:
     return scores
 
 
+def _doc_id_from_chunk_id(chunk_id: str) -> str:
+    """Return the source document id encoded in a chunk id.
+
+    Chunk ids are minted as f"{doc_id}::chunk_{index:04d}" (see
+    amfv_search.bm25_index.create_chunks), so the doc id is everything
+    before the first "::".
+    """
+    return chunk_id.split("::", 1)[0]
+
+
 def evaluate_pipeline_report(
     case: dict[str, Any],
     report: dict[str, Any],
@@ -93,6 +103,9 @@ def evaluate_pipeline_report(
     expected_chunk_ids = set(case.get("expected_relevant_chunk_ids", []))
     retrieved_chunk_ids = collect_retrieved_chunk_ids(report)
     retrieved_chunk_id_set = set(retrieved_chunk_ids)
+
+    expected_doc_ids = {_doc_id_from_chunk_id(chunk_id) for chunk_id in expected_chunk_ids}
+    retrieved_doc_ids = {_doc_id_from_chunk_id(chunk_id) for chunk_id in retrieved_chunk_id_set}
 
     verdicts = collect_verdicts(report)
     scores = collect_scores(report)
@@ -103,6 +116,7 @@ def evaluate_pipeline_report(
     best_score = max(scores) if scores else 0.0
 
     retrieval_hit = bool(expected_chunk_ids & retrieved_chunk_id_set)
+    same_doc_hit = bool(expected_doc_ids & retrieved_doc_ids)
     verdict_match = expected_verdict in verdicts
     score_pass = best_score >= expected_score_min
 
@@ -111,6 +125,7 @@ def evaluate_pipeline_report(
         "expected_chunk_ids": sorted(expected_chunk_ids),
         "retrieved_chunk_ids": retrieved_chunk_ids,
         "retrieval_hit": retrieval_hit,
+        "same_doc_hit": same_doc_hit,
         "expected_verdict": expected_verdict,
         "actual_verdicts": verdicts,
         "verdict_match": verdict_match,
@@ -134,6 +149,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "num_completed": 0,
             "num_errors": 0,
             "retrieval_hit_rate": 0.0,
+            "same_doc_hit_rate": 0.0,
             "score_pass_rate": 0.0,
             "verdict_match_rate": 0.0,
             "case_pass_rate": 0.0,
@@ -149,6 +165,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
             "num_completed": 0,
             "num_errors": len(errored),
             "retrieval_hit_rate": 0.0,
+            "same_doc_hit_rate": 0.0,
             "score_pass_rate": 0.0,
             "verdict_match_rate": 0.0,
             "case_pass_rate": 0.0,
@@ -158,6 +175,7 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     metrics = [result["metrics"] for result in completed]
 
     retrieval_hits = sum(metric["retrieval_hit"] for metric in metrics)
+    same_doc_hits = sum(metric["same_doc_hit"] for metric in metrics)
     score_passes = sum(metric["score_pass"] for metric in metrics)
     verdict_matches = sum(metric["verdict_match"] for metric in metrics)
     case_passes = sum(metric["case_pass"] for metric in metrics)
@@ -168,10 +186,12 @@ def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         "num_completed": len(completed),
         "num_errors": len(errored),
         "retrieval_hits": retrieval_hits,
+        "same_doc_hits": same_doc_hits,
         "score_passes": score_passes,
         "verdict_matches": verdict_matches,
         "case_passes": case_passes,
         "retrieval_hit_rate": round(retrieval_hits / len(completed), 4),
+        "same_doc_hit_rate": round(same_doc_hits / len(completed), 4),
         "score_pass_rate": round(score_passes / len(completed), 4),
         "verdict_match_rate": round(verdict_matches / len(completed), 4),
         "case_pass_rate": round(case_passes / len(completed), 4),
@@ -215,6 +235,7 @@ def run_kiss_eval(
             print(
                 "  "
                 f"retrieval_hit={metrics['retrieval_hit']} "
+                f"same_doc_hit={metrics['same_doc_hit']} "
                 f"best_score={metrics['best_score']} "
                 f"case_pass={metrics['case_pass']}"
             )
